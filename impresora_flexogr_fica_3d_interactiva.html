@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flexografía 3D — Animación Interactiva</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js & OrbitControls vía CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0e14;
+      color: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Glassmorphism sutil */
+    .glass {
+      background: rgba(15, 20, 30, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    /* Etiquetas 3D proyectadas en pantalla */
+    .label-3d {
+      position: fixed;
+      z-index: 10;
+      pointer-events: none;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.25s ease;
+      white-space: nowrap;
+    }
+    .label-3d-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: #ec4899;
+      box-shadow: 0 0 10px rgba(236, 72, 153, 0.9);
+      margin: 3px auto 0;
+    }
+
+    /* Barra de progreso interactiva */
+    .timeline-track {
+      position: relative;
+      height: 6px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.2);
+      cursor: pointer;
+    }
+    .timeline-fill {
+      height: 100%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #ec4899, #8b5cf6, #38bdf8);
+      pointer-events: none;
+    }
+    .timeline-thumb {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #ffffff;
+      box-shadow: 0 0 10px rgba(236, 72, 153, 0.7);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    /* Scrollbar limpio en móviles */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="select-none">
+  <!-- Lienzo 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Contenedor de Etiquetas 3D -->
+  <div id="labels-layer"></div>
+
+  <!-- Cabecera superior minimalista -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 flex items-center justify-between gap-2 pointer-events-none">
+    <div class="glass pointer-events-auto rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-3 shadow-xl">
+      <div class="w-2.5 h-2.5 rounded-full bg-pink-500 shadow-[0_0_12px_rgba(236,72,153,0.9)]"></div>
+      <div>
+        <h1 class="text-xs sm:text-sm font-semibold tracking-tight text-slate-100 leading-tight">Impresora Flexográfica 3D</h1>
+        <p class="text-[10px] sm:text-[11px] text-slate-400 leading-tight">Simulación interactiva · Arrastra para rotar</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <!-- Botón Mostrar/Ocultar Guión (oculto por defecto) -->
+      <button id="btn-script" class="glass rounded-xl px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800/80 transition flex items-center gap-1.5 shadow-lg" title="Mostrar u ocultar el panel del guión">
+        <svg class="w-4 h-4 text-violet-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <span id="script-toggle-label">Mostrar guión</span>
+      </button>
+
+      <!-- Botón Etiquetas 3D -->
+      <button id="btn-labels" class="glass rounded-xl px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800/80 transition flex items-center gap-1.5 shadow-lg" title="Mostrar u ocultar etiquetas 3D">
+        <svg class="w-4 h-4 text-pink-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
+        </svg>
+        <span class="hidden sm:inline">Etiquetas</span>
+      </button>
+
+      <!-- Botón Narración por voz -->
+      <button id="btn-voice" class="glass rounded-xl px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800/80 transition flex items-center gap-1.5 shadow-lg" title="Activar/Desactivar narración por voz (es-ES)">
+        <svg id="icon-voice-off" class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+        </svg>
+        <svg id="icon-voice-on" class="w-4 h-4 text-sky-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+        </svg>
+        <span class="hidden sm:inline" id="voice-label">Voz off</span>
+      </button>
+
+      <!-- Botón Vista Libre / Re-enfocar -->
+      <button id="btn-refocus" class="glass rounded-xl px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800/80 transition flex items-center gap-1.5 shadow-lg hidden" title="Volver a seguir el guion con la cámara">
+        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+        </svg>
+        <span>Seguir cámara</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Panel inferior: Subtítulo del guion + Controles de reproducción -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none">
+    <div class="max-w-4xl mx-auto flex flex-col gap-2 pointer-events-auto">
+      
+      <!-- Panel de Guion Desplegable (oculto por defecto para dejar despejado el lienzo 3D) -->
+      <div id="script-panel" class="glass rounded-2xl p-3.5 sm:p-4 shadow-2xl hidden">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold tracking-tight text-slate-100">Guión sincronizado</span>
+            <span id="step-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/30">
+              Paso 1 / 5
+            </span>
+            <span id="step-range" class="text-xs font-mono text-slate-400">0:00 - 0:06</span>
+          </div>
+          <button id="btn-close-script" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800/80 transition" title="Ocultar guión">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Lista interactiva de los 5 pasos del guión -->
+        <div id="script-list" class="max-h-48 sm:max-h-56 overflow-y-auto space-y-2 pr-1"></div>
+      </div>
+
+      <!-- Barra de control y línea de tiempo -->
+      <div class="glass rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-2xl flex flex-col gap-2.5">
+        <!-- Timeline + marcas de pasos -->
+        <div class="flex items-center gap-3">
+          <span id="time-current" class="text-[11px] font-mono text-slate-300 w-9">0:00</span>
+          <div id="timeline-track" class="timeline-track flex-1">
+            <div id="timeline-fill" class="timeline-fill" style="width: 0%;"></div>
+            <div id="timeline-thumb" class="timeline-thumb" style="left: 0%;"></div>
+            <!-- Separadores visuales de los 5 pasos (6s, 13s, 21s, 27s) -->
+            <div class="absolute top-0 bottom-0 w-px bg-slate-950/70" style="left: 20%;"></div>
+            <div class="absolute top-0 bottom-0 w-px bg-slate-950/70" style="left: 43.33%;"></div>
+            <div class="absolute top-0 bottom-0 w-px bg-slate-950/70" style="left: 70%;"></div>
+            <div class="absolute top-0 bottom-0 w-px bg-slate-950/70" style="left: 90%;"></div>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400 w-9 text-right">0:30</span>
+        </div>
+
+        <!-- Botones + selector de pasos -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <!-- Play / Pause -->
+            <button id="btn-play" class="bg-pink-600 hover:bg-pink-500 active:scale-95 text-white rounded-xl px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-lg shadow-pink-600/20">
+              <svg id="icon-play" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="icon-pause" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+              <span id="play-label">Reproducir</span>
+            </button>
+
+            <!-- Reiniciar -->
+            <button id="btn-restart" class="bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 rounded-xl p-1.5 transition border border-slate-700/60" title="Reiniciar (0:00)">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+            </button>
+
+            <!-- Velocidad -->
+            <div class="flex items-center bg-slate-900/70 rounded-xl p-0.5 border border-slate-700/50 ml-1">
+              <button data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">0.5x</button>
+              <button data-speed="1" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-700 text-white transition">1x</button>
+              <button data-speed="1.5" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">1.5x</button>
+            </div>
+          </div>
+
+          <!-- Acceso rápido a cada uno de los 5 pasos -->
+          <div class="flex items-center gap-1 overflow-x-auto no-scrollbar" id="step-buttons">
+            <button data-step="0" class="step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-pink-500/25 text-pink-200 border border-pink-500/40 transition whitespace-nowrap">1. Packaging</button>
+            <button data-step="1" class="step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent transition whitespace-nowrap">2. Anilox</button>
+            <button data-step="2" class="step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent transition whitespace-nowrap">3. Relieve</button>
+            <button data-step="3" class="step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent transition whitespace-nowrap">4. Impresión</button>
+            <button data-step="4" class="step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent transition whitespace-nowrap">5. Bobina</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. DEFINICIÓN DEL GUION Y ESTADOS DE CÁMARA (0:00 - 0:30)
+    // =========================================================================
+    const TOTAL_DURATION = 30.0;
+    const STEPS = [
+      {
+        start: 0, end: 6,
+        rangeLabel: "0:00 - 0:06",
+        action: "[Plano general de envases -> primer plano de plancha flexible de fotopolímero]",
+        text: "La flexografía es el sistema de impresión en relieve que da vida a casi todo el packaging que ves a diario.",
+        camPos: new THREE.Vector3(-4.2, 3.8, 11.2),
+        camTarget: new THREE.Vector3(-2.0, 1.3, 0.2)
+      },
+      {
+        start: 6, end: 13,
+        rangeLabel: "0:06 - 0:13",
+        action: "[Animación de tinta entrando en la cámara de rasqueta y cargando microceldas del rodillo anilox]",
+        text: "Todo empieza cuando la tinta pasa al rodillo anilox, cuyas microceldas miden la cantidad exacta sin excesos.",
+        camPos: new THREE.Vector3(-3.8, 4.1, 4.8),
+        camTarget: new THREE.Vector3(-1.8, 2.7, 0.0)
+      },
+      {
+        start: 13, end: 21,
+        rangeLabel: "0:13 - 0:21",
+        action: "[Zoom al contacto entre el anilox y el cilindro portaplanchas, resaltando solo las zonas en relieve]",
+        text: "Ese rodillo entinta únicamente las zonas elevadas de la plancha flexible, montada sobre el cilindro portaplanchas.",
+        camPos: new THREE.Vector3(-0.3, 3.1, 5.1),
+        camTarget: new THREE.Vector3(-0.35, 2.4, 0.0)
+      },
+      {
+        start: 21, end: 27,
+        rangeLabel: "0:21 - 0:27",
+        action: "[Plano lateral del soporte pasando entre el portaplanchas y el cilindro de impresión, seguido del túnel de secado]",
+        text: "Con una presión muy ligera, el dibujo salta al material y se fija al instante en el secado.",
+        camPos: new THREE.Vector3(3.2, 2.5, 8.2),
+        camTarget: new THREE.Vector3(1.8, 1.25, 0.0)
+      },
+      {
+        start: 27, end: 30,
+        rangeLabel: "0:27 - 0:30",
+        action: "[Bobina terminada girando y cierre de envase listo]",
+        text: "Rápido, limpio y listo para bobinar o troquelar.",
+        camPos: new THREE.Vector3(7.6, 3.3, 7.6),
+        camTarget: new THREE.Vector3(5.6, 1.4, 0.0)
+      }
+    ];
+
+    // =========================================================================
+    // 2. CONFIGURACIÓN DE ESCENA THREE.JS
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+    scene.fog = new THREE.FogExp2(0x0b0e14, 0.028);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.copy(STEPS[0].camPos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 24;
+    controls.target.copy(STEPS[0].camTarget);
+
+    // Si el usuario mueve la cámara manualmente, desactivamos el seguimiento automático temporalmente
+    let autoCamera = true;
+    const btnRefocus = document.getElementById('btn-refocus');
+    controls.addEventListener('start', () => {
+      autoCamera = false;
+      btnRefocus.classList.remove('hidden');
+    });
+    btnRefocus.addEventListener('click', () => {
+      autoCamera = true;
+      btnRefocus.classList.add('hidden');
+    });
+
+    // Iluminación cuidada
+    const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.45);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+    keyLight.position.set(6, 12, 8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 35;
+    const d = 10;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    rimLight.position.set(-8, 6, -6);
+    scene.add(rimLight);
+
+    const inkGlowLight = new THREE.PointLight(0xec4899, 0.9, 6);
+    inkGlowLight.position.set(-1.7, 3.0, 1.0);
+    scene.add(inkGlowLight);
+
+    // Suelo y rejilla sutil
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ color: 0x0f141d, roughness: 0.82, metalness: 0.15 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(32, 32, 0x1e293b, 0x141b26);
+    grid.position.y = 0.005;
+    scene.add(grid);
+
+    // =========================================================================
+    // 3. TEXTURAS PROCEDURALES (Anilox microceldas y Banda impresa)
+    // =========================================================================
+    function createAniloxTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, 0, size, size);
+
+      // Microceldas hexagonales / grabadas
+      const step = 12;
+      for (let y = 0; y < size; y += step) {
+        const offset = ((y / step) % 2) * (step / 2);
+        for (let x = 0; x < size; x += step) {
+          ctx.fillStyle = '#475569';
+          ctx.beginPath();
+          ctx.arc(x + offset, y, 3.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(236, 72, 153, 0.52)';
+          ctx.beginPath();
+          ctx.arc(x + offset, y, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 3);
+      return tex;
+    }
+
+    function createPrintedWebTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Motivo impreso repetitivo magenta/morado limpio
+      for (let x = 64; x < 512; x += 128) {
+        // Sello geométrico
+        ctx.fillStyle = '#db2777';
+        ctx.beginPath();
+        ctx.roundRect(x - 36, 62, 72, 72, 14);
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(x, 98, 18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ec4899';
+        ctx.font = 'bold 24px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('FLEXO', x, 178);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(3, 1);
+      return tex;
+    }
+
+    function createPackagingLabelTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#db2777';
+      ctx.fillRect(0, 0, 256, 70);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('PACK', 128, 48);
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 22px Inter, sans-serif';
+      ctx.fillText('FLEXO 3D', 128, 150);
+      ctx.fillStyle = '#ec4899';
+      ctx.beginPath();
+      ctx.arc(128, 198, 22, 0, Math.PI * 2);
+      ctx.fill();
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    // =========================================================================
+    // 4. MODELADO DE LA ESTACIÓN FLEXOGRÁFICA
+    // =========================================================================
+    const machineGroup = new THREE.Group();
+    scene.add(machineGroup);
+
+    // Bastidor lateral metálico minimalista (en Z = -1.65 para dejar vista frontal despejada)
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+    const frameWall = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.9, 0.25), frameMat);
+    frameWall.position.set(1.3, 1.95, -1.65);
+    frameWall.castShadow = true;
+    frameWall.receiveShadow = true;
+    machineGroup.add(frameWall);
+
+    // Pies del bastidor
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.5 });
+    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.18, 3.2), baseMat);
+    basePlate.position.set(1.3, 0.09, -0.2);
+    basePlate.receiveShadow = true;
+    machineGroup.add(basePlate);
+
+    // --- A) MUESTRAS DE PACKAGING (Paso 1) ---
+    const packagingGroup = new THREE.Group();
+    packagingGroup.position.set(-5.6, 0.0, 1.1);
+    scene.add(packagingGroup);
+
+    const pkgTex = createPackagingLabelTexture();
+    // Caja
+    const boxMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.2, 0.9),
+      new THREE.MeshStandardMaterial({ map: pkgTex, roughness: 0.55 })
+    );
+    boxMesh.position.set(-0.6, 0.6, -0.4);
+    boxMesh.rotation.y = 0.28;
+    boxMesh.castShadow = true;
+    packagingGroup.add(boxMesh);
+
+    // Botella con etiqueta
+    const bottleMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.85 });
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 1.15, 24), bottleMat);
+    bottleBody.position.set(0.6, 0.575, 0.15);
+    bottleBody.castShadow = true;
+    packagingGroup.add(bottleBody);
+
+    const bottleNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.24, 0.35, 20), bottleMat);
+    bottleNeck.position.set(0.6, 1.32, 0.15);
+    packagingGroup.add(bottleNeck);
+
+    const bottleLabel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.345, 0.345, 0.48, 24, 1, true),
+      new THREE.MeshStandardMaterial({ map: pkgTex, roughness: 0.45, side: THREE.DoubleSide })
+    );
+    bottleLabel.position.set(0.6, 0.62, 0.15);
+    packagingGroup.add(bottleLabel);
+
+    // Bolsa flexible
+    const bagMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 1.05, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.35, metalness: 0.08 })
+    );
+    bagMesh.position.set(0.0, 0.525, 0.65);
+    bagMesh.rotation.y = -0.22;
+    bagMesh.castShadow = true;
+    packagingGroup.add(bagMesh);
+
+    // --- B) CÁMARA DE RASQUETA / TINTERO ---
+    const chamberGroup = new THREE.Group();
+    chamberGroup.position.set(-2.55, 3.1, 0);
+    machineGroup.add(chamberGroup);
+
+    const chamberBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 0.62, 2.7),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.85 })
+    );
+    chamberBody.castShadow = true;
+    chamberGroup.add(chamberBody);
+
+    // Tinta líquida vibrante visible
+    const inkMat = new THREE.MeshStandardMaterial({
+      color: 0xec4899,
+      emissive: 0x831843,
+      emissiveIntensity: 0.35,
+      roughness: 0.12,
+      metalness: 0.1
+    });
+    const inkPool = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 2.48), inkMat);
+    inkPool.position.set(0.32, 0.0, 0);
+    chamberGroup.add(inkPool);
+
+    // Rasqueta (doctor blade) metálica
+    const bladeMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.04, 2.58),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.95 })
+    );
+    bladeMesh.position.set(0.48, -0.26, 0);
+    bladeMesh.rotation.z = -0.28;
+    chamberGroup.add(bladeMesh);
+
+    // --- C) RODILLO ANILOX (con microceldas) ---
+    const aniloxGroup = new THREE.Group();
+    aniloxGroup.position.set(-1.35, 2.95, 0);
+    machineGroup.add(aniloxGroup);
+
+    const aniloxTex = createAniloxTexture();
+    const aniloxMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.56, 2.6, 40),
+      new THREE.MeshStandardMaterial({
+        map: aniloxTex,
+        color: 0xdbeafe,
+        roughness: 0.32,
+        metalness: 0.82
+      })
+    );
+    aniloxMesh.rotation.x = Math.PI / 2;
+    aniloxMesh.castShadow = true;
+    aniloxGroup.add(aniloxMesh);
+
+    // Eje del anilox
+    const shaftMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.9, roughness: 0.25 });
+    const aniloxShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.3, 18), shaftMat);
+    aniloxShaft.rotation.x = Math.PI / 2;
+    aniloxGroup.add(aniloxShaft);
+
+    // --- D) CILINDRO PORTAPLANCHAS + PLANCHA FLEXIBLE CON RELIEVE 3D ---
+    const plateCylGroup = new THREE.Group();
+    plateCylGroup.position.set(0.0, 2.15, 0);
+    machineGroup.add(plateCylGroup);
+
+    const plateCylBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 2.6, 48),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.85 })
+    );
+    plateCylBase.rotation.x = Math.PI / 2;
+    plateCylBase.castShadow = true;
+    plateCylGroup.add(plateCylBase);
+
+    // Capa de plancha flexible (fotopolímero turquesa translúcido/mate)
+    const polymerSleeve = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.01, 1.01, 2.35, 48),
+      new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.55, metalness: 0.08 })
+    );
+    polymerSleeve.rotation.x = Math.PI / 2;
+    plateCylGroup.add(polymerSleeve);
+
+    // Zonas en relieve 3D alrededor de la plancha (se tiñen de magenta al tocar el anilox)
+    const reliefMeshes = [];
+    const reliefBaseColor = new THREE.Color(0x14b8a6);
+    const reliefInkColor = new THREE.Color(0xec4899);
+
+    const reliefCount = 8;
+    for (let i = 0; i < reliefCount; i++) {
+      const angle = (i / reliefCount) * Math.PI * 2;
+      const rGroup = new THREE.Group();
+
+      const rMat = new THREE.MeshStandardMaterial({
+        color: reliefBaseColor.clone(),
+        emissive: 0x000000,
+        roughness: 0.25,
+        metalness: 0.1
+      });
+
+      // Dos motivos elevados en cada franja angular
+      for (const zOff of [-0.58, 0.58]) {
+        const block = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.44), rMat);
+        block.position.set(0, 1.04, zOff);
+        rGroup.add(block);
+
+        const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.09, 16), rMat);
+        dot.position.set(0, 1.045, zOff);
+        rGroup.add(dot);
+      }
+
+      rGroup.rotation.z = angle;
+      plateCylGroup.add(rGroup);
+      reliefMeshes.push({ group: rGroup, mat: rMat, baseAngle: angle });
+    }
+
+    // --- E) CILINDRO DE IMPRESIÓN ---
+    const impCylGroup = new THREE.Group();
+    impCylGroup.position.set(0.0, 0.58, 0);
+    machineGroup.add(impCylGroup);
+
+    const impCylMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.54, 2.65, 40),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.9 })
+    );
+    impCylMesh.rotation.x = Math.PI / 2;
+    impCylMesh.castShadow = true;
+    impCylGroup.add(impCylMesh);
+
+    // --- F) SOPORTE CONTINUO (BANDA DE FILM / PAPEL) ---
+    // Tramo antes de impresión (blanco limpio)
+    const webUnprinted = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.03, 2.15),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+    );
+    webUnprinted.position.set(-1.9, 1.13, 0);
+    webUnprinted.receiveShadow = true;
+    machineGroup.add(webUnprinted);
+
+    // Bobina de entrada (izquierda)
+    const inputRoll = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.65, 2.18, 32),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })
+    );
+    inputRoll.rotation.x = Math.PI / 2;
+    inputRoll.position.set(-3.8, 1.13, 0);
+    inputRoll.castShadow = true;
+    machineGroup.add(inputRoll);
+
+    // Tramo después de impresión (con textura animada)
+    const printedWebTex = createPrintedWebTexture();
+    const webPrinted = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 0.03, 2.15),
+      new THREE.MeshStandardMaterial({ map: printedWebTex, roughness: 0.42 })
+    );
+    webPrinted.position.set(2.8, 1.13, 0);
+    webPrinted.receiveShadow = true;
+    machineGroup.add(webPrinted);
+
+    // --- G) TÚNEL DE SECADO (IR / UV) ---
+    const dryerGroup = new THREE.Group();
+    dryerGroup.position.set(2.85, 1.55, 0);
+    machineGroup.add(dryerGroup);
+
+    const dryerHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.72, 2.55),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.75 })
+    );
+    dryerHousing.castShadow = true;
+    dryerGroup.add(dryerHousing);
+
+    // Lámparas cálidas IR/UV en la parte inferior
+    const irMat = new THREE.MeshStandardMaterial({
+      color: 0xfb923c,
+      emissive: 0xf97316,
+      emissiveIntensity: 1.8,
+      roughness: 0.2
+    });
+    const irStrip = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.06, 2.25), irMat);
+    irStrip.position.set(0, -0.37, 0);
+    dryerGroup.add(irStrip);
+
+    const dryerLight = new THREE.PointLight(0xf97316, 1.4, 4.5);
+    dryerLight.position.set(0, -0.45, 0);
+    dryerGroup.add(dryerLight);
+
+    // --- H) BOBINA DE SALIDA (material impreso y seco) ---
+    const outputRollGroup = new THREE.Group();
+    outputRollGroup.position.set(5.6, 1.35, 0);
+    machineGroup.add(outputRollGroup);
+
+    const outputRoll = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.92, 0.92, 2.18, 40),
+      new THREE.MeshStandardMaterial({ map: printedWebTex, roughness: 0.38 })
+    );
+    outputRoll.rotation.x = Math.PI / 2;
+    outputRoll.castShadow = true;
+    outputRollGroup.add(outputRoll);
+
+    const outputCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 2.38, 20),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })
+    );
+    outputCore.rotation.x = Math.PI / 2;
+    outputRollGroup.add(outputCore);
+
+    // =========================================================================
+    // 5. ETIQUETAS 3D INTERACTIVAS
+    // =========================================================================
+    const labelsData = [
+      { text: "Rasqueta / Tintero", pos: new THREE.Vector3(-2.55, 3.65, 0.2) },
+      { text: "Rodillo Anilox", pos: new THREE.Vector3(-1.35, 3.65, 0.4) },
+      { text: "Plancha flexible", pos: new THREE.Vector3(0.0, 3.3, 0.5) },
+      { text: "Cilindro de impresión", pos: new THREE.Vector3(0.0, 0.12, 1.1) },
+      { text: "Túnel de secado", pos: new THREE.Vector3(2.85, 2.1, 0.4) },
+      { text: "Bobina de salida", pos: new THREE.Vector3(5.6, 2.45, 0.2) }
+    ];
+
+    const labelsLayer = document.getElementById('labels-layer');
+    let showLabels = true;
+
+    const labelEls = labelsData.map(item => {
+      const el = document.createElement('div');
+      el.className = 'label-3d';
+      el.innerHTML = `
+        <div class="glass px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium text-slate-100 border border-slate-500/30 shadow-lg">
+          ${item.text}
+        </div>
+        <div class="label-3d-dot"></div>
+      `;
+      labelsLayer.appendChild(el);
+      return { el, pos: item.pos };
+    });
+
+    const btnLabels = document.getElementById('btn-labels');
+    btnLabels.addEventListener('click', () => {
+      showLabels = !showLabels;
+      labelsLayer.style.opacity = showLabels ? '1' : '0';
+      btnLabels.classList.toggle('ring-1', showLabels);
+      btnLabels.classList.toggle('ring-pink-500/50', showLabels);
+    });
+
+    function updateLabels() {
+      if (!showLabels) return;
+      const widthHalf = window.innerWidth / 2;
+      const heightHalf = window.innerHeight / 2;
+
+      labelEls.forEach(({ el, pos }) => {
+        const p = pos.clone().project(camera);
+        if (p.z > 1) {
+          el.style.opacity = '0';
+        } else {
+          el.style.opacity = '1';
+          el.style.left = `${(p.x * widthHalf) + widthHalf}px`;
+          el.style.top = `${-(p.y * heightHalf) + heightHalf}px`;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. NARRACIÓN POR VOZ (Web Speech API es-ES)
+    // =========================================================================
+    let voiceEnabled = false;
+    const btnVoice = document.getElementById('btn-voice');
+    const iconVoiceOff = document.getElementById('icon-voice-off');
+    const iconVoiceOn = document.getElementById('icon-voice-on');
+    const voiceLabel = document.getElementById('voice-label');
+
+    function speakText(text) {
+      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'es-ES';
+      utter.rate = Math.min(Math.max(speed * 1.02, 0.7), 1.4);
+      window.speechSynthesis.speak(utter);
+    }
+
+    btnVoice.addEventListener('click', () => {
+      voiceEnabled = !voiceEnabled;
+      iconVoiceOff.classList.toggle('hidden', voiceEnabled);
+      iconVoiceOn.classList.toggle('hidden', !voiceEnabled);
+      voiceLabel.textContent = voiceEnabled ? 'Voz on' : 'Voz off';
+      if (voiceEnabled && isPlaying) {
+        speakText(STEPS[currentStepIndex].text);
+      } else if (!voiceEnabled && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    });
+
+    // =========================================================================
+    // 7. LÓGICA DEL REPRODUCTOR Y UI SINCRONIZADA
+    // =========================================================================
+    let isPlaying = true;
+    let currentTime = 0;
+    let speed = 1;
+    let currentStepIndex = -1;
+
+    const btnPlay = document.getElementById('btn-play');
+    const iconPlay = document.getElementById('icon-play');
+    const iconPause = document.getElementById('icon-pause');
+    const playLabel = document.getElementById('play-label');
+    const btnRestart = document.getElementById('btn-restart');
+    const timelineTrack = document.getElementById('timeline-track');
+    const timelineFill = document.getElementById('timeline-fill');
+    const timelineThumb = document.getElementById('timeline-thumb');
+    const timeCurrentEl = document.getElementById('time-current');
+
+    const stepBadge = document.getElementById('step-badge');
+    const stepRange = document.getElementById('step-range');
+    const stepPills = document.querySelectorAll('.step-pill');
+
+    // Elementos del panel desplegable del guión (inicia oculto por defecto)
+    const scriptPanel = document.getElementById('script-panel');
+    const btnScript = document.getElementById('btn-script');
+    const btnCloseScript = document.getElementById('btn-close-script');
+    const scriptToggleLabel = document.getElementById('script-toggle-label');
+    const scriptList = document.getElementById('script-list');
+    let scriptVisible = false;
+
+    // Construir la lista de pasos dentro del panel del guión
+    const scriptItems = STEPS.map((st, idx) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'w-full text-left rounded-xl p-2.5 border transition bg-slate-900/40 border-slate-700/40 hover:bg-slate-800/60';
+      item.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+          <span class="text-[11px] font-semibold text-pink-300">Paso ${idx + 1} · <span class="font-mono text-slate-400 font-normal">${st.rangeLabel}</span></span>
+          <span class="text-[10px] sm:text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-2 py-0.5 rounded-full">${st.action}</span>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-200 leading-relaxed">${st.text}</p>
+      `;
+      item.addEventListener('click', () => {
+        seekTo(st.start + 0.05);
+      });
+      scriptList.appendChild(item);
+      return item;
+    });
+
+    function toggleScriptPanel(forceState) {
+      scriptVisible = typeof forceState === 'boolean' ? forceState : !scriptVisible;
+      scriptPanel.classList.toggle('hidden', !scriptVisible);
+      scriptToggleLabel.textContent = scriptVisible ? 'Ocultar guión' : 'Mostrar guión';
+      btnScript.classList.toggle('ring-1', scriptVisible);
+      btnScript.classList.toggle('ring-violet-500/50', scriptVisible);
+    }
+
+    btnScript.addEventListener('click', () => toggleScriptPanel());
+    btnCloseScript.addEventListener('click', () => toggleScriptPanel(false));
+
+    function formatTime(sec) {
+      const s = Math.floor(Math.max(0, Math.min(TOTAL_DURATION, sec)));
+      return `0:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function updatePlayUI() {
+      iconPlay.classList.toggle('hidden', isPlaying);
+      iconPause.classList.toggle('hidden', !isPlaying);
+      playLabel.textContent = isPlaying ? 'Pausar' : 'Reproducir';
+    }
+
+    function setStep(idx, triggerVoice = true) {
+      if (idx === currentStepIndex) return;
+      currentStepIndex = idx;
+      const st = STEPS[idx];
+
+      stepBadge.textContent = `Paso ${idx + 1} / 5`;
+      stepRange.textContent = st.rangeLabel;
+
+      // Resaltar el paso actual en el panel desplegable del guión
+      scriptItems.forEach((item, i) => {
+        if (i === idx) {
+          item.className = 'w-full text-left rounded-xl p-2.5 border transition bg-pink-500/15 border-pink-500/40 shadow-md';
+          if (scriptVisible) {
+            item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        } else {
+          item.className = 'w-full text-left rounded-xl p-2.5 border transition bg-slate-900/40 border-slate-700/40 hover:bg-slate-800/60';
+        }
+      });
+
+      stepPills.forEach((pill, i) => {
+        if (i === idx) {
+          pill.className = 'step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-pink-500/25 text-pink-200 border border-pink-500/40 transition whitespace-nowrap';
+        } else {
+          pill.className = 'step-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent transition whitespace-nowrap';
+        }
+      });
+
+      if (triggerVoice && isPlaying) {
+        speakText(st.text);
+      }
+    }
+
+    function getStepIndexForTime(t) {
+      for (let i = 0; i < STEPS.length; i++) {
+        if (t >= STEPS[i].start && t < STEPS[i].end) return i;
+      }
+      return STEPS.length - 1;
+    }
+
+    function seekTo(t) {
+      currentTime = Math.max(0, Math.min(TOTAL_DURATION, t));
+      const newStep = getStepIndexForTime(currentTime);
+      autoCamera = true;
+      btnRefocus.classList.add('hidden');
+      setStep(newStep, true);
+    }
+
+    btnPlay.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      updatePlayUI();
+      if (isPlaying) {
+        if (currentTime >= TOTAL_DURATION) currentTime = 0;
+        speakText(STEPS[currentStepIndex].text);
+      } else if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    });
+
+    btnRestart.addEventListener('click', () => {
+      isPlaying = true;
+      updatePlayUI();
+      seekTo(0);
+    });
+
+    document.querySelectorAll('.speed-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        speed = parseFloat(btn.dataset.speed);
+        document.querySelectorAll('.speed-btn').forEach(b => {
+          b.className = 'speed-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition';
+        });
+        btn.className = 'speed-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-700 text-white transition';
+      });
+    });
+
+    stepPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        const idx = parseInt(pill.dataset.step, 10);
+        seekTo(STEPS[idx].start + 0.05);
+      });
+    });
+
+    timelineTrack.addEventListener('click', (e) => {
+      const rect = timelineTrack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      seekTo(ratio * TOTAL_DURATION);
+    });
+
+    // Inicialización
+    setStep(0, false);
+    updatePlayUI();
+
+    // =========================================================================
+    // 8. BUCLE DE ANIMACIÓN 3D
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Avanzar línea de tiempo si está reproduciendo
+      if (isPlaying) {
+        currentTime += dt * speed;
+        if (currentTime >= TOTAL_DURATION) {
+          currentTime = 0; // Reinicio suave en bucle
+        }
+        const idx = getStepIndexForTime(currentTime);
+        if (idx !== currentStepIndex) {
+          setStep(idx, true);
+        }
+      }
+
+      // Actualizar barra de tiempo
+      const pct = (currentTime / TOTAL_DURATION) * 100;
+      timelineFill.style.width = `${pct}%`;
+      timelineThumb.style.left = `${pct}%`;
+      timeCurrentEl.textContent = formatTime(currentTime);
+
+      // Movimiento continuo de rodillos y banda
+      const motionSpeed = isPlaying ? speed : 0.15;
+      const angularSpeed = 1.15 * motionSpeed;
+
+      aniloxGroup.rotation.z += angularSpeed * 1.45 * dt;
+      plateCylGroup.rotation.z -= angularSpeed * 0.85 * dt;
+      impCylGroup.rotation.z += angularSpeed * 1.45 * dt;
+      inputRoll.rotation.y += angularSpeed * 0.7 * dt;
+      outputRollGroup.rotation.z -= angularSpeed * 0.7 * dt;
+
+      // Desplazamiento de la textura impresa en la banda
+      printedWebTex.offset.x -= 0.48 * motionSpeed * dt;
+      aniloxTex.offset.x += 0.25 * motionSpeed * dt;
+
+      // Teñir de tinta magenta los relieves cuando pasan por la zona del anilox
+      reliefMeshes.forEach(({ mat, baseAngle }) => {
+        const worldAngle = (baseAngle + plateCylGroup.rotation.z) % (Math.PI * 2);
+        const normalized = ((worldAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        // La zona de contacto superior-izquierda se entinta y mantiene brillo hasta imprimir abajo
+        const hasInk = normalized > 0.35 && normalized < 3.15;
+        mat.color.lerp(hasInk ? reliefInkColor : reliefBaseColor, 0.12);
+        mat.emissive.setHex(hasInk ? 0x500724 : 0x000000);
+      });
+
+      // Transición suave de cámara hacia el paso actual si autoCamera está activo
+      if (autoCamera && currentStepIndex >= 0) {
+        const targetPos = STEPS[currentStepIndex].camPos;
+        const targetLook = STEPS[currentStepIndex].camTarget;
+        camera.position.lerp(targetPos, 0.045);
+        controls.target.lerp(targetLook, 0.045);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+      updateLabels();
+    }
+
+    // Responsivo al redimensionar la ventana
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = function () {
+      animate();
+    };
+  </script>
+</body>
+</html>
